@@ -86,10 +86,10 @@ const OfflineSaveButton = ({ note, type = 'note', compact = false }) => {
       disabled={isSavingOffline}
       title={
         isSavedOffline
-          ? 'Saved for offline in-app reading only (expires in 30 days). Tap to remove.'
-          : 'Save for offline in-app reading only (not a PDF file download)'
+          ? 'Saved for offline reading (expires in 30 days). Tap to remove.'
+          : 'Save for offline reading inside NoteShare (not a PDF file download)'
       }
-      aria-label={isSavedOffline ? 'Remove offline in-app copy' : 'Save for offline in-app reading'}
+      aria-label={isSavedOffline ? 'Remove offline copy' : 'Save for offline reading'}
       className={`w-full h-7 px-2.5 rounded-xl border text-[11px] font-semibold transition-all flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer ${
         isSavedOffline
           ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-red-500/10 hover:text-red-500 hover:border-red-500/30'
@@ -104,12 +104,12 @@ const OfflineSaveButton = ({ note, type = 'note', compact = false }) => {
       ) : isSavedOffline ? (
         <>
           <Check className="w-3 h-3 stroke-[2.5] shrink-0" />
-          <span>Saved Offline (In-App) • Remove</span>
+          <span>Saved for Offline • Remove</span>
         </>
       ) : (
         <>
           <WifiOff className="w-3 h-3 shrink-0" />
-          <span>Save for Offline (In-App Only)</span>
+          <span>Save for Offline Reading</span>
         </>
       )}
     </button>
