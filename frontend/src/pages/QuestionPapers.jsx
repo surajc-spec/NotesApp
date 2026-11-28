@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { shareToWhatsApp } from '../utils/shareUtils';
 import ContinueReadingBanner from '../components/ContinueReadingBanner';
+import { listOfflineDocuments } from '../utils/offlineStorage';
 
 const QuestionPapers = () => {
   const navigate = useNavigate();
@@ -21,6 +22,7 @@ const QuestionPapers = () => {
   const [papersList, setPapersList] = useState([]);
   const [groupedPapers, setGroupedPapers] = useState({});
   const [loading, setLoading] = useState(true);
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
 
   // Search & Subject in-memory filters
   const [subjectFilter, setSubjectFilter] = useState('');
@@ -36,6 +38,16 @@ const QuestionPapers = () => {
 
   const fetchQuestionPapers = async () => {
     setLoading(true);
+    setIsOfflineMode(false);
+
+    if (!navigator.onLine) {
+      const offlinePapers = await listOfflineDocuments('question-paper');
+      setIsOfflineMode(true);
+      setPapersList(offlinePapers);
+      groupPapersBySubject(offlinePapers, subjectFilter, searchQuery);
+      setLoading(false);
+      return;
+    }
 
     try {
       const authToken = token || localStorage.getItem('token');
@@ -71,8 +83,15 @@ const QuestionPapers = () => {
       groupPapersBySubject(fetchedPapers, subjectFilter, searchQuery);
     } catch (err) {
       console.error('Error fetching question papers:', err);
-      setPapersList([]);
-      setGroupedPapers({});
+      const offlinePapers = await listOfflineDocuments('question-paper');
+      if (offlinePapers.length > 0 || !navigator.onLine) {
+        setIsOfflineMode(true);
+        setPapersList(offlinePapers);
+        groupPapersBySubject(offlinePapers, subjectFilter, searchQuery);
+      } else {
+        setPapersList([]);
+        setGroupedPapers({});
+      }
     } finally {
       setLoading(false);
     }
@@ -193,6 +212,19 @@ const QuestionPapers = () => {
 
         {/* RESUME READING BANNER */}
         <ContinueReadingBanner />
+
+        {isOfflineMode && (
+          <div className="mb-6 px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
+            <span>Offline Mode — Showing question papers saved on this device (auto-expires after 30 days).</span>
+            <button
+              type="button"
+              onClick={fetchQuestionPapers}
+              className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 transition-colors cursor-pointer shrink-0"
+            >
+              Reconnect
+            </button>
+          </div>
+        )}
 
         {/* MAIN BODY AREA */}
         {loading ? (

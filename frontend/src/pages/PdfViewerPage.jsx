@@ -23,6 +23,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { Capacitor } from '@capacitor/core';
 import { shareToWhatsApp } from '../utils/shareUtils';
+import { getOfflineDocument, decryptStreamResponse } from '../utils/offlineStorage';
 import NoteSummaryModal from '../components/NoteSummaryModal';
 
 // Single Page Canvas Component for Continuous Vertical PDF Scrolling (Edge Reader Style)
@@ -470,30 +471,6 @@ const PdfViewerPage = () => {
     setError('');
 
     try {
-      const token = localStorage.getItem('token');
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const endpoint = type === 'question-paper' 
-        ? `/api/question-papers/${id}/view` 
-        : `/api/notes/${id}/view`;
-
-      // 1. Fetch document metadata
-      const response = await fetch(endpoint, {
-        method: 'GET',
-        headers,
-        credentials: 'include',
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to load document details.');
-      }
-
-      if (data.note) setDocumentDetails(data.note);
-      if (data.questionPaper) setDocumentDetails(data.questionPaper);
-
       const pdfjsLib = window.pdfjsLib;
       if (!pdfjsLib) {
         throw new Error('PDF Engine not loaded. Please refresh the page.');
@@ -501,43 +478,67 @@ const PdfViewerPage = () => {
 
       pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
 
-      // 2. Fetch PDF binary via direct authenticated stream endpoint
-      // This bypasses any cross-origin Cloudflare R2 / S3 CORS and Worker restrictions completely!
-      const streamEndpoint = `${endpoint}?stream=true`;
-      const streamResponse = await fetch(streamEndpoint, {
-        method: 'GET',
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
-        credentials: 'include',
-      });
+      let pdfArrayBuffer = null;
 
-      if (!streamResponse.ok) {
-        throw new Error('Failed to stream PDF binary from secure server.');
+      // Try offline cache immediately if device is offline
+      if (!navigator.onLine) {
+        const offlineDoc = await getOfflineDocument(type, id);
+        if (offlineDoc) {
+          setDocumentDetails(offlineDoc.details);
+          pdfArrayBuffer = offlineDoc.pdfBytes;
+        }
       }
 
-      const rawBuffer = await streamResponse.arrayBuffer();
-      const streamKeyBase64 = streamResponse.headers.get('X-Stream-Key');
+      if (!pdfArrayBuffer) {
+        try {
+          const token = localStorage.getItem('token');
+          const headers = { 'Content-Type': 'application/json' };
+          if (token) headers['Authorization'] = `Bearer ${token}`;
 
-      let pdfArrayBuffer = rawBuffer;
-      if (streamKeyBase64) {
-        if (!window.crypto?.subtle) {
-          throw new Error('Secure Web Crypto API is required to view protected documents.');
+          const endpoint = type === 'question-paper'
+            ? `/api/question-papers/${id}/view`
+            : `/api/notes/${id}/view`;
+
+          // 1. Fetch document metadata
+          const response = await fetch(endpoint, {
+            method: 'GET',
+            headers,
+            credentials: 'include',
+          });
+
+          const data = await response.json();
+
+          if (!response.ok) {
+            throw new Error(data.message || 'Failed to load document details.');
+          }
+
+          if (data.note) setDocumentDetails(data.note);
+          if (data.questionPaper) setDocumentDetails(data.questionPaper);
+
+          // 2. Fetch encrypted PDF binary via direct authenticated stream endpoint
+          const streamEndpoint = `${endpoint}?stream=true`;
+          const streamResponse = await fetch(streamEndpoint, {
+            method: 'GET',
+            headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+            credentials: 'include',
+          });
+
+          if (!streamResponse.ok) {
+            throw new Error('Failed to stream PDF binary from secure server.');
+          }
+
+          const rawBuffer = await streamResponse.arrayBuffer();
+          const streamKeyBase64 = streamResponse.headers.get('X-Stream-Key');
+          pdfArrayBuffer = await decryptStreamResponse(rawBuffer, streamKeyBase64);
+        } catch (networkErr) {
+          // Fallback to offline encrypted storage if network request fails
+          const offlineDoc = await getOfflineDocument(type, id);
+          if (!offlineDoc) {
+            throw networkErr;
+          }
+          setDocumentDetails(offlineDoc.details);
+          pdfArrayBuffer = offlineDoc.pdfBytes;
         }
-        const keyBinary = Uint8Array.from(atob(streamKeyBase64), (c) => c.charCodeAt(0));
-        const cryptoKey = await window.crypto.subtle.importKey(
-          'raw',
-          keyBinary,
-          { name: 'AES-GCM' },
-          false,
-          ['decrypt']
-        );
-        const iv = new Uint8Array(rawBuffer, 0, 12);
-        const ciphertext = new Uint8Array(rawBuffer, 12);
-        const decryptedBuffer = await window.crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv },
-          cryptoKey,
-          ciphertext
-        );
-        pdfArrayBuffer = new Uint8Array(decryptedBuffer);
       }
 
       let pdf;

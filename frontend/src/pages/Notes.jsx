@@ -11,6 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import NoteCard from '../components/NoteCard';
 import PdfViewerModal from '../components/PdfViewerModal';
 import ContinueReadingBanner from '../components/ContinueReadingBanner';
+import { listOfflineDocuments } from '../utils/offlineStorage';
 
 const Notes = () => {
   const navigate = useNavigate();
@@ -27,6 +28,7 @@ const Notes = () => {
   const [groupedNotes, setGroupedNotes] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
   
   // Search & Subject in-memory filters
   const [subjectFilter, setSubjectFilter] = useState('');
@@ -48,6 +50,16 @@ const Notes = () => {
   const fetchNotes = async () => {
     setLoading(true);
     setError('');
+    setIsOfflineMode(false);
+
+    if (!navigator.onLine) {
+      const offlineNotes = await listOfflineDocuments('note');
+      setIsOfflineMode(true);
+      setNotesList(offlineNotes);
+      groupNotesBySubject(offlineNotes, subjectFilter, searchQuery);
+      setLoading(false);
+      return;
+    }
 
     try {
       const params = new URLSearchParams();
@@ -79,9 +91,16 @@ const Notes = () => {
       groupNotesBySubject(fetchedNotes, subjectFilter, searchQuery);
     } catch (err) {
       console.error('Error fetching notes:', err);
-      setError(err.message || 'Failed to load notes. Please try again.');
-      setNotesList([]);
-      groupNotesBySubject([], subjectFilter, searchQuery);
+      const offlineNotes = await listOfflineDocuments('note');
+      if (offlineNotes.length > 0 || !navigator.onLine) {
+        setIsOfflineMode(true);
+        setNotesList(offlineNotes);
+        groupNotesBySubject(offlineNotes, subjectFilter, searchQuery);
+      } else {
+        setError(err.message || 'Failed to load notes. Please try again.');
+        setNotesList([]);
+        groupNotesBySubject([], subjectFilter, searchQuery);
+      }
     } finally {
       setLoading(false);
     }
@@ -232,6 +251,19 @@ const Notes = () => {
 
         {/* RESUME READING BANNER */}
         <ContinueReadingBanner />
+
+        {isOfflineMode && (
+          <div className="mb-6 px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
+            <span>Offline Mode — Showing notes saved on this device (auto-expires after 30 days).</span>
+            <button
+              type="button"
+              onClick={fetchNotes}
+              className="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 transition-colors cursor-pointer shrink-0"
+            >
+              Reconnect
+            </button>
+          </div>
+        )}
 
         {/* MAIN BODY AREA (Notes Grouped by Subject) */}
         {loading ? (

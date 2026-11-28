@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { clearAllOfflineDocuments } from '../utils/offlineStorage';
 
 const AuthContext = createContext({
   user: null,
@@ -52,6 +53,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('user');
     setToken(null);
     setUser(null);
+    clearAllOfflineDocuments();
   };
 
   return (
