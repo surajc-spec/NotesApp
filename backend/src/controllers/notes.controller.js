@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { getUploadUrl, getPdfUrl, deleteFile, getFileStream } = require("../services/r2.service");
+const { streamEncryptedPdf } = require("../utils/pdfCrypto");
 const notesModel = require('../models/notes.model');
 const cacheService = require('../services/cacheService');
 const aiService = require('../services/ai.service');
@@ -143,23 +144,19 @@ async function viewPdf(req, res) {
       });
     }
 
-    // Direct binary stream mode (bypasses cross-origin S3/R2 CORS issues on mobile apps)
+    // Encrypted binary stream mode (prevents direct PDF download & bypasses R2 CORS)
     if (req.query.stream === 'true') {
       const s3Response = await getFileStream(note.pdfKey);
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', 'inline; filename="document.pdf"');
-      if (s3Response.ContentLength) {
-        res.setHeader('Content-Length', s3Response.ContentLength);
-      }
-      return s3Response.Body.pipe(res);
+      return await streamEncryptedPdf(res, s3Response);
     }
 
-    const pdfUrl = await getPdfUrl(note.pdfKey);
+    // Only expose direct R2 URL to admins (for Dashboard admin download)
+    const responsePayload = { note };
+    if (req.user?.role === 'admin') {
+      responsePayload.pdfUrl = await getPdfUrl(note.pdfKey);
+    }
 
-    return res.status(200).json({
-      pdfUrl,
-      note,
-    });
+    return res.status(200).json(responsePayload);
   } catch (error) {
     console.log(error);
     return res.status(500).json({

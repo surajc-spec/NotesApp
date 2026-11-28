@@ -9,7 +9,7 @@ router.post("/upload-url", authMiddleware.authAdmin, rateLimitMiddleware.uploadL
 router.post("/create-note", authMiddleware.authAdmin, notesController.createNote);
 router.post("/create-notes", authMiddleware.authAdmin, notesController.createNote);
 
-router.get("/view-notes", cacheMiddleware(300), authMiddleware.authUser, notesController.viewNotes);
+router.get("/view-notes", authMiddleware.authUser, cacheMiddleware(300), notesController.viewNotes);
 router.get("/:id/view", rateLimitMiddleware.viewPdfLimiter, authMiddleware.authUser, notesController.viewPdf);
 
 // AI Summary endpoints (strictly authenticated users only)

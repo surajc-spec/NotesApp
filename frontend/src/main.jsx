@@ -5,15 +5,17 @@ import { Capacitor } from '@capacitor/core'
 import './index.css'
 import App from './App.jsx'
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'https://notesapp-t4yc.onrender.com').replace(/\/+$/, '');
+
 // Route all API calls directly to live Render backend with Auth token when running inside Native App
 if (Capacitor.isNativePlatform()) {
   const originalFetch = window.fetch;
   window.fetch = function(resource, init) {
     let finalUrl = resource;
-    const isBackendApi = typeof resource === 'string' && (resource.startsWith('/api/') || resource.includes('notesapp-pbjv.onrender.com'));
+    const isBackendApi = typeof resource === 'string' && (resource.startsWith('/api/') || resource.includes(API_BASE_URL));
 
     if (typeof resource === 'string' && resource.startsWith('/api/')) {
-      finalUrl = `https://notesapp-pbjv.onrender.com${resource}`;
+      finalUrl = `${API_BASE_URL}${resource}`;
     }
     
     // Only attach Backend Authorization token for our NoteShare API, NEVER for third-party Cloudflare R2 / S3 presigned URLs or CDNs

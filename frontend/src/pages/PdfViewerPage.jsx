@@ -514,7 +514,31 @@ const PdfViewerPage = () => {
         throw new Error('Failed to stream PDF binary from secure server.');
       }
 
-      const pdfArrayBuffer = await streamResponse.arrayBuffer();
+      const rawBuffer = await streamResponse.arrayBuffer();
+      const streamKeyBase64 = streamResponse.headers.get('X-Stream-Key');
+
+      let pdfArrayBuffer = rawBuffer;
+      if (streamKeyBase64) {
+        if (!window.crypto?.subtle) {
+          throw new Error('Secure Web Crypto API is required to view protected documents.');
+        }
+        const keyBinary = Uint8Array.from(atob(streamKeyBase64), (c) => c.charCodeAt(0));
+        const cryptoKey = await window.crypto.subtle.importKey(
+          'raw',
+          keyBinary,
+          { name: 'AES-GCM' },
+          false,
+          ['decrypt']
+        );
+        const iv = new Uint8Array(rawBuffer, 0, 12);
+        const ciphertext = new Uint8Array(rawBuffer, 12);
+        const decryptedBuffer = await window.crypto.subtle.decrypt(
+          { name: 'AES-GCM', iv },
+          cryptoKey,
+          ciphertext
+        );
+        pdfArrayBuffer = new Uint8Array(decryptedBuffer);
+      }
 
       let pdf;
       try {

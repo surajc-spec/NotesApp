@@ -19,6 +19,11 @@ app.use(cookieParser())
 app.use(compression());
 
 // Enable CORS for localhost, mobile Capacitor app, and production deployed domains
+const extraOrigins = (process.env.CORS_ALLOWED_ORIGINS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 const allowedOrigins = [
   "http://localhost:5173",
   "http://localhost:3000",
@@ -26,7 +31,9 @@ const allowedOrigins = [
   "https://localhost",
   "capacitor://localhost",
   "https://noteshare.online",
+  "https://www.noteshare.online",
   process.env.FRONTEND_URL,
+  ...extraOrigins,
 ].filter(Boolean);
 
 app.use(
@@ -34,15 +41,15 @@ app.use(
     origin: function (origin, callback) {
       // Allow requests with no origin (like native mobile apps, curl, or same-domain proxy rewrites)
       if (!origin) return callback(null, true);
-      if (allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+      if (allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-      // Dynamically allow deployment origins
-      return callback(null, true);
+      return callback(new Error(`Origin ${origin} not allowed by CORS`));
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "Accept"],
+    exposedHeaders: ["X-Stream-Key", "X-Cache-Status"],
   })
 );
 

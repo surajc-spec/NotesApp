@@ -96,15 +96,30 @@ class CacheService {
     }
   }
 
-  async flush() {
-    memoryCache.flushAll();
+  async invalidatePrefix(prefix = 'cache:') {
+    const memoryKeys = memoryCache.keys().filter((k) => k.startsWith(prefix));
+    if (memoryKeys.length > 0) {
+      memoryCache.del(memoryKeys);
+    }
+
     if (isRedisConnected && redisClient) {
       try {
-        await redisClient.flushdb();
+        let cursor = '0';
+        do {
+          const [nextCursor, keys] = await redisClient.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 100);
+          cursor = nextCursor;
+          if (keys && keys.length > 0) {
+            await redisClient.del(...keys);
+          }
+        } while (cursor !== '0');
       } catch (err) {
-        console.warn('Redis flush error:', err.message);
+        console.warn('Redis scoped invalidation error:', err.message);
       }
     }
+  }
+
+  async flush() {
+    await this.invalidatePrefix('cache:');
   }
 }
 

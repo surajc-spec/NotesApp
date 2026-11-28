@@ -16,7 +16,7 @@ import ContinueReadingBanner from '../components/ContinueReadingBanner';
 
 const QuestionPapers = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, token, logout } = useAuth();
 
   const [papersList, setPapersList] = useState([]);
   const [groupedPapers, setGroupedPapers] = useState({});
@@ -38,9 +38,9 @@ const QuestionPapers = () => {
     setLoading(true);
 
     try {
-      const token = localStorage.getItem('token');
+      const authToken = token || localStorage.getItem('token');
       const headers = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
 
       const params = new URLSearchParams();
       if (user?.branch) params.append('branch', user.branch);
@@ -53,6 +53,12 @@ const QuestionPapers = () => {
         headers,
         credentials: 'include',
       });
+
+      if (response.status === 401) {
+        logout();
+        navigate('/login');
+        return;
+      }
 
       const data = await response.json();
 

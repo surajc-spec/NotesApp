@@ -139,13 +139,15 @@ async function userRegister(req, res) {
         id: user._id,
         role: user.role,
       },
-      config.JWT_SECRET
+      config.JWT_SECRET,
+      { expiresIn: "30d" }
     );
 
     res.cookie("token", token, {
       httpOnly: true,
       secure: true,
       sameSite: "none",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
     });
 
     return res.status(201).json({
@@ -190,13 +192,15 @@ async function userLogin(req, res) {
         id: user._id,
         role: user.role,
       },
-      config.JWT_SECRET
+      config.JWT_SECRET,
+      { expiresIn: "30d" }
     );
 
     res.cookie("token", token, {
       httpOnly: true,
       secure: true,
       sameSite: "none",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
     });
 
     return res.status(200).json({
@@ -260,13 +264,15 @@ async function googleAuth(req, res) {
         id: user._id,
         role: user.role,
       },
-      config.JWT_SECRET
+      config.JWT_SECRET,
+      { expiresIn: "30d" }
     );
 
     res.cookie("token", token, {
       httpOnly: true,
       secure: true,
       sameSite: "none",
+      maxAge: 30 * 24 * 60 * 60 * 1000,
     });
 
     return res.status(200).json({
@@ -368,7 +374,11 @@ async function resetPassword(req, res) {
 }
 
 async function userLogout(req, res) {
-  res.clearCookie("token");
+  res.clearCookie("token", {
+    httpOnly: true,
+    secure: true,
+    sameSite: "none",
+  });
   return res.status(200).json({
     message: "Logged out successfully",
   });

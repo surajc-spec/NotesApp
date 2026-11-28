@@ -14,7 +14,14 @@ import ContinueReadingBanner from '../components/ContinueReadingBanner';
 
 const Notes = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, token, logout } = useAuth();
+
+  const getAuthHeaders = () => {
+    const authToken = token || localStorage.getItem('token');
+    const headers = { 'Content-Type': 'application/json' };
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+    return headers;
+  };
 
   const [notesList, setNotesList] = useState([]);
   const [groupedNotes, setGroupedNotes] = useState({});
@@ -51,11 +58,15 @@ const Notes = () => {
 
       const response = await fetch(`/api/notes/view-notes?${params.toString()}`, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: getAuthHeaders(),
         credentials: 'include',
       });
+
+      if (response.status === 401) {
+        logout();
+        navigate('/login');
+        return;
+      }
 
       const data = await response.json();
 
@@ -68,6 +79,7 @@ const Notes = () => {
       groupNotesBySubject(fetchedNotes, subjectFilter, searchQuery);
     } catch (err) {
       console.error('Error fetching notes:', err);
+      setError(err.message || 'Failed to load notes. Please try again.');
       setNotesList([]);
       groupNotesBySubject([], subjectFilter, searchQuery);
     } finally {
@@ -125,11 +137,16 @@ const Notes = () => {
     try {
       const response = await fetch(`/api/notes/${noteId}/view`, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: getAuthHeaders(),
         credentials: 'include',
       });
+
+      if (response.status === 401) {
+        setIsModalOpen(false);
+        logout();
+        navigate('/login');
+        return;
+      }
 
       const data = await response.json();
 
@@ -223,6 +240,24 @@ const Notes = () => {
             <p className="text-light-muted dark:text-dark-muted font-medium text-base animate-pulse font-sans">
               Organizing your library...
             </p>
+          </div>
+        ) : error ? (
+          <div className="bg-light-surface/80 dark:bg-dark-surface/80 border border-red-500/30 rounded-3xl p-10 sm:p-14 text-center flex flex-col items-center gap-4 max-w-xl mx-auto my-8 shadow-sm">
+            <div>
+              <h3 className="text-xl font-bold text-light-foreground dark:text-dark-foreground font-sans">
+                Unable to load notes
+              </h3>
+              <p className="text-xs sm:text-sm text-light-muted dark:text-dark-muted mt-1.5 max-w-md mx-auto font-sans leading-relaxed">
+                {error}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={fetchNotes}
+              className="px-5 py-2.5 bg-primary hover:bg-emerald-400 text-primary-foreground font-bold text-xs sm:text-sm rounded-xl transition-all cursor-pointer"
+            >
+              Retry
+            </button>
           </div>
         ) : subjectKeys.length === 0 ? (
           <div className="bg-light-surface/80 dark:bg-dark-surface/80 border border-dashed border-light-border dark:border-dark-border rounded-3xl p-10 sm:p-14 text-center flex flex-col items-center gap-4 max-w-xl mx-auto my-8 shadow-sm">
