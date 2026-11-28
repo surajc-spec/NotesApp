@@ -178,6 +178,7 @@ const PdfViewerPage = () => {
   const [scale, setScale] = useState(1.2);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [authRequired, setAuthRequired] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPdfDarkMode, setIsPdfDarkMode] = useState(false);
   
@@ -469,6 +470,7 @@ const PdfViewerPage = () => {
   const fetchPdfData = async () => {
     setLoading(true);
     setError('');
+    setAuthRequired(false);
 
     try {
       const pdfjsLib = window.pdfjsLib;
@@ -507,6 +509,11 @@ const PdfViewerPage = () => {
           });
 
           const data = await response.json();
+
+          if (response.status === 401) {
+            setAuthRequired(true);
+            throw new Error('Please sign in to your NoteShare account to view this shared document.');
+          }
 
           if (!response.ok) {
             throw new Error(data.message || 'Failed to load document details.');
@@ -914,21 +921,35 @@ const PdfViewerPage = () => {
           {/* Error State */}
           {error && !loading && (
             <div className="flex flex-col items-center justify-center p-8 text-center gap-4 my-auto h-full">
-              <div className="w-16 h-16 rounded-full bg-red-500/10 text-red-500 flex items-center justify-center">
+              <div className={`w-16 h-16 rounded-full flex items-center justify-center ${
+                authRequired ? 'bg-primary/15 text-primary' : 'bg-red-500/10 text-red-500'
+              }`}>
                 <AlertCircle className="w-8 h-8" />
               </div>
               <h3 className="text-xl font-bold text-light-foreground dark:text-dark-foreground">
-                Unable to load document
+                {authRequired ? 'Sign in to view this note' : 'Unable to load document'}
               </h3>
               <p className="text-sm text-light-muted dark:text-dark-muted max-w-md">
                 {error}
               </p>
-              <button
-                onClick={fetchPdfData}
-                className="h-10 px-6 bg-primary text-primary-foreground font-bold text-xs rounded-xl shadow-md hover:bg-emerald-400 transition-all"
-              >
-                Retry Loading
-              </button>
+              {authRequired ? (
+                <button
+                  onClick={() => {
+                    const target = `${window.location.pathname}${window.location.search}`;
+                    navigate(`/login?redirect=${encodeURIComponent(target)}`);
+                  }}
+                  className="h-10 px-6 bg-primary text-primary-foreground font-bold text-xs rounded-xl shadow-md hover:bg-emerald-400 transition-all cursor-pointer"
+                >
+                  Login to View
+                </button>
+              ) : (
+                <button
+                  onClick={fetchPdfData}
+                  className="h-10 px-6 bg-primary text-primary-foreground font-bold text-xs rounded-xl shadow-md hover:bg-emerald-400 transition-all cursor-pointer"
+                >
+                  Retry Loading
+                </button>
+              )}
             </div>
           )}
 

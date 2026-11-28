@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, LogIn as LogInIcon, AlertCircle, Info } from 'lucide-react';
 import { GoogleLogin } from '@react-oauth/google';
 import { Capacitor } from '@capacitor/core';
@@ -7,8 +7,23 @@ import { useAuth } from '../contexts/AuthContext';
 
 const Login = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { login } = useAuth();
   const isNativeApp = Capacitor.isNativePlatform();
+
+  const rawRedirect = searchParams.get('redirect');
+  const safeRedirect =
+    rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
+      ? rawRedirect
+      : '/notes';
+
+  const navigateAfterLogin = (loggedInUser) => {
+    if (loggedInUser?.role !== 'admin' && !loggedInUser?.isProfileComplete) {
+      navigate('/setup-profile');
+    } else {
+      navigate(safeRedirect);
+    }
+  };
 
   const [formData, setFormData] = useState({
     email: '',
@@ -71,14 +86,7 @@ const Login = () => {
       }
 
       login(data);
-
-      if (data.user?.role === 'admin') {
-        navigate('/notes');
-      } else if (!data.user?.isProfileComplete) {
-        navigate('/setup-profile');
-      } else {
-        navigate('/notes');
-      }
+      navigateAfterLogin(data.user);
     } catch (err) {
       setError(err.message || 'Something went wrong. Please try again.');
     } finally {
@@ -105,14 +113,7 @@ const Login = () => {
       }
 
       login(data);
-
-      if (data.user?.role === 'admin') {
-        navigate('/notes');
-      } else if (!data.user?.isProfileComplete) {
-        navigate('/setup-profile');
-      } else {
-        navigate('/notes');
-      }
+      navigateAfterLogin(data.user);
     } catch (err) {
       setError(err.message || 'Failed to sign in with Google.');
     } finally {
