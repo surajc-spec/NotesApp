@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { shareToWhatsApp } from '../utils/shareUtils';
 import ContinueReadingBanner from '../components/ContinueReadingBanner';
+import OfflineSaveButton from '../components/OfflineSaveButton';
 import { listOfflineDocuments } from '../utils/offlineStorage';
 
 const QuestionPapers = () => {
@@ -298,6 +299,8 @@ const QuestionPapers = () => {
 
                           {/* Right Actions */}
                           <div className="flex items-center gap-1.5 shrink-0">
+                            <OfflineSaveButton note={paper} type="question-paper" compact />
+
                             <button
                               type="button"
                               onClick={(e) => {
