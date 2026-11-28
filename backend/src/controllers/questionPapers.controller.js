@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const { getUploadUrl, getPdfUrl, deleteFile, getFileStream } = require("../services/r2.service");
 const { streamEncryptedPdf } = require("../utils/pdfCrypto");
+const { decryptId, escapeRegex, serializeWithEncryptedId } = require("../utils/urlSecurity");
 const questionPapersModel = require("../models/questionPapers.model");
 const cacheService = require("../services/cacheService");
 
@@ -64,7 +65,7 @@ async function createQuestionPaper(req, res) {
 
     return res.status(201).json({
       message: "Question paper created successfully",
-      questionPaper,
+      questionPaper: serializeWithEncryptedId(questionPaper),
     });
   } catch (error) {
     console.log(error);
@@ -80,30 +81,31 @@ async function viewQuestionPapers(req, res) {
     const filter = {};
 
     if (branch && branch !== 'all') {
-      filter.branch = new RegExp(`^${branch.trim()}$`, 'i');
+      filter.branch = new RegExp(`^${escapeRegex(branch)}$`, 'i');
     }
     if (semester && semester !== 'all') {
-      filter.semester = Number(semester);
+      const semNum = Number(semester);
+      if (Number.isFinite(semNum)) filter.semester = semNum;
     }
     if (year && year !== 'all' && (!semester || semester === 'all')) {
-      filter.year = new RegExp(year.trim(), 'i');
+      filter.year = new RegExp(escapeRegex(year), 'i');
     }
     if (subjectCode) {
-      filter.subjectCode = new RegExp(subjectCode.trim(), 'i');
+      filter.subjectCode = new RegExp(escapeRegex(subjectCode), 'i');
     }
     if (examType && examType !== 'all') {
-      const cleanExam = examType.trim().toLowerCase().replace(/[-_ ]/g, '');
+      const cleanExam = String(examType).trim().toLowerCase().replace(/[-_ ]/g, '');
       if (cleanExam === 'insem') {
         filter.examType = { $regex: /^in[-_\s]?sem$/i };
       } else if (cleanExam === 'endsem') {
         filter.examType = { $regex: /^end[-_\s]?sem$/i };
       } else {
-        filter.examType = new RegExp(`^${examType.trim()}$`, 'i');
+        filter.examType = new RegExp(`^${escapeRegex(examType)}$`, 'i');
       }
     }
 
-    const currentPage = Math.max(Number(page), 1);
-    const currentLimit = Math.min(Math.max(Number(limit), 1), 200);
+    const currentPage = Math.max(Number(page) || 1, 1);
+    const currentLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
 
     const skip = (currentPage - 1) * currentLimit;
     const total = await questionPapersModel.countDocuments(filter);
@@ -117,7 +119,7 @@ async function viewQuestionPapers(req, res) {
 
     return res.status(200).json({
       message: "Question papers fetched successfully",
-      questionPapers,
+      questionPapers: questionPapers.map(serializeWithEncryptedId),
       pagination: {
         page: Number(page),
         limit: Number(currentLimit),
@@ -135,8 +137,11 @@ async function viewQuestionPapers(req, res) {
 
 async function viewPdf(req, res) {
   try {
-    const { id } = req.params;
-    const questionPaper = await questionPapersModel.findById(id);
+    const resolvedId = decryptId(req.params.id);
+    if (!resolvedId) {
+      return res.status(400).json({ message: "Invalid document reference" });
+    }
+    const questionPaper = await questionPapersModel.findById(resolvedId);
 
     if (!questionPaper) {
       return res.status(404).json({
@@ -151,7 +156,7 @@ async function viewPdf(req, res) {
     }
 
     // Only expose direct R2 URL to admins (for Dashboard admin download)
-    const responsePayload = { questionPaper };
+    const responsePayload = { questionPaper: serializeWithEncryptedId(questionPaper) };
     if (req.user?.role === 'admin') {
       responsePayload.pdfUrl = await getPdfUrl(questionPaper.pdfKey);
     }
@@ -167,10 +172,13 @@ async function viewPdf(req, res) {
 
 async function updateQuestionPaper(req, res) {
   try {
-    const { id } = req.params;
+    const resolvedId = decryptId(req.params.id);
+    if (!resolvedId) {
+      return res.status(400).json({ message: "Invalid document reference" });
+    }
     const { title, subject, subjectCode, description, branch, year, semester, examType } = req.body;
 
-    const paper = await questionPapersModel.findById(id);
+    const paper = await questionPapersModel.findById(resolvedId);
     if (!paper) {
       return res.status(404).json({ message: "Question paper not found" });
     }
@@ -189,7 +197,7 @@ async function updateQuestionPaper(req, res) {
 
     return res.status(200).json({
       message: "Question paper updated successfully",
-      questionPaper: paper,
+      questionPaper: serializeWithEncryptedId(paper),
     });
   } catch (error) {
     console.error("Update Question Paper Error:", error);
@@ -199,8 +207,11 @@ async function updateQuestionPaper(req, res) {
 
 async function deleteQuestionPaper(req, res) {
   try {
-    const { id } = req.params;
-    const questionPaper = await questionPapersModel.findById(id);
+    const resolvedId = decryptId(req.params.id);
+    if (!resolvedId) {
+      return res.status(400).json({ message: "Invalid document reference" });
+    }
+    const questionPaper = await questionPapersModel.findById(resolvedId);
 
     if (!questionPaper) {
       return res.status(404).json({
@@ -209,7 +220,7 @@ async function deleteQuestionPaper(req, res) {
     }
 
     await deleteFile(questionPaper.pdfKey);
-    await questionPapersModel.findByIdAndDelete(id);
+    await questionPapersModel.findByIdAndDelete(resolvedId);
 
     // Flush cache on deletion
     await cacheService.flush();
@@ -232,7 +243,12 @@ async function bulkDeleteQuestionPapers(req, res) {
       return res.status(400).json({ message: "Invalid or empty IDs array" });
     }
 
-    const papers = await questionPapersModel.find({ _id: { $in: ids } });
+    const resolvedIds = ids.map(decryptId).filter(Boolean);
+    if (resolvedIds.length === 0) {
+      return res.status(400).json({ message: "Invalid document references" });
+    }
+
+    const papers = await questionPapersModel.find({ _id: { $in: resolvedIds } });
     for (const paper of papers) {
       if (paper.pdfKey) {
         try {
@@ -243,7 +259,7 @@ async function bulkDeleteQuestionPapers(req, res) {
       }
     }
 
-    await questionPapersModel.deleteMany({ _id: { $in: ids } });
+    await questionPapersModel.deleteMany({ _id: { $in: resolvedIds } });
     await cacheService.flush();
 
     return res.status(200).json({

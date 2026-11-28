@@ -1,5 +1,6 @@
 const CommunityMessage = require('../models/communityMessage.model');
 const userModel = require('../models/user.model');
+const { escapeRegex } = require('../utils/urlSecurity');
 
 /**
  * Fetch messages for the user's specific branch & semester.
@@ -43,7 +44,7 @@ async function getMessages(req, res) {
 
     // Fetch up to 100 recent messages for this group
     const messages = await CommunityMessage.find({
-      branch: new RegExp(`^${targetBranch.trim()}$`, 'i'),
+      branch: new RegExp(`^${escapeRegex(targetBranch)}$`, 'i'),
       semester: semNumber,
     })
       .sort({ createdAt: -1 })

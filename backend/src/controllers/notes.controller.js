@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const { getUploadUrl, getPdfUrl, deleteFile, getFileStream } = require("../services/r2.service");
 const { streamEncryptedPdf } = require("../utils/pdfCrypto");
+const { decryptId, escapeRegex, serializeWithEncryptedId } = require("../utils/urlSecurity");
 const notesModel = require('../models/notes.model');
 const cacheService = require('../services/cacheService');
 const aiService = require('../services/ai.service');
@@ -64,7 +65,7 @@ async function createNote(req, res) {
 
     return res.status(201).json({
       message: "Note created successfully",
-      notes,
+      notes: serializeWithEncryptedId(notes),
     });
   } catch (error) {
     console.log(error);
@@ -80,30 +81,31 @@ async function viewNotes(req, res) {
     const filter = {};
 
     if (branch && branch !== 'all') {
-      filter.branch = new RegExp(`^${branch.trim()}$`, 'i');
+      filter.branch = new RegExp(`^${escapeRegex(branch)}$`, 'i');
     }
     if (semester && semester !== 'all') {
-      filter.semester = Number(semester);
+      const semNum = Number(semester);
+      if (Number.isFinite(semNum)) filter.semester = semNum;
     }
     if (year && year !== 'all' && (!semester || semester === 'all')) {
-      filter.year = new RegExp(year.trim(), 'i');
+      filter.year = new RegExp(escapeRegex(year), 'i');
     }
     if (subjectCode) {
-      filter.subjectCode = new RegExp(subjectCode.trim(), 'i');
+      filter.subjectCode = new RegExp(escapeRegex(subjectCode), 'i');
     }
     if (examType && examType !== 'all') {
-      const cleanExam = examType.trim().toLowerCase().replace(/[-_ ]/g, '');
+      const cleanExam = String(examType).trim().toLowerCase().replace(/[-_ ]/g, '');
       if (cleanExam === 'insem') {
         filter.examType = { $regex: /^in[-_\s]?sem$/i };
       } else if (cleanExam === 'endsem') {
         filter.examType = { $regex: /^end[-_\s]?sem$/i };
       } else {
-        filter.examType = new RegExp(`^${examType.trim()}$`, 'i');
+        filter.examType = new RegExp(`^${escapeRegex(examType)}$`, 'i');
       }
     }
 
-    const currentPage = Math.max(Number(page), 1);
-    const currentLimit = Math.min(Math.max(Number(limit), 1), 200);
+    const currentPage = Math.max(Number(page) || 1, 1);
+    const currentLimit = Math.min(Math.max(Number(limit) || 50, 1), 200);
 
     const skip = (currentPage - 1) * currentLimit;
     const total = await notesModel.countDocuments(filter);
@@ -117,7 +119,7 @@ async function viewNotes(req, res) {
 
     return res.status(200).json({
       message: "Notes fetched successfully",
-      notes,
+      notes: notes.map(serializeWithEncryptedId),
       pagination: {
         page: Number(page),
         limit: Number(currentLimit),
@@ -135,8 +137,11 @@ async function viewNotes(req, res) {
 
 async function viewPdf(req, res) {
   try {
-    const { id } = req.params;
-    const note = await notesModel.findById(id);
+    const resolvedId = decryptId(req.params.id);
+    if (!resolvedId) {
+      return res.status(400).json({ message: "Invalid document reference" });
+    }
+    const note = await notesModel.findById(resolvedId);
 
     if (!note) {
       return res.status(404).json({
@@ -151,7 +156,7 @@ async function viewPdf(req, res) {
     }
 
     // Only expose direct R2 URL to admins (for Dashboard admin download)
-    const responsePayload = { note };
+    const responsePayload = { note: serializeWithEncryptedId(note) };
     if (req.user?.role === 'admin') {
       responsePayload.pdfUrl = await getPdfUrl(note.pdfKey);
     }
@@ -167,10 +172,13 @@ async function viewPdf(req, res) {
 
 async function updateNote(req, res) {
   try {
-    const { id } = req.params;
+    const resolvedId = decryptId(req.params.id);
+    if (!resolvedId) {
+      return res.status(400).json({ message: "Invalid document reference" });
+    }
     const { title, subject, subjectCode, description, branch, year, semester, examType } = req.body;
 
-    const note = await notesModel.findById(id);
+    const note = await notesModel.findById(resolvedId);
     if (!note) {
       return res.status(404).json({ message: "Note not found" });
     }
@@ -189,7 +197,7 @@ async function updateNote(req, res) {
 
     return res.status(200).json({
       message: "Note updated successfully",
-      note,
+      note: serializeWithEncryptedId(note),
     });
   } catch (error) {
     console.error("Update Note Error:", error);
@@ -199,8 +207,11 @@ async function updateNote(req, res) {
 
 async function deleteNotes(req, res) {
   try {
-    const { id } = req.params;
-    const note = await notesModel.findById(id);
+    const resolvedId = decryptId(req.params.id);
+    if (!resolvedId) {
+      return res.status(400).json({ message: "Invalid document reference" });
+    }
+    const note = await notesModel.findById(resolvedId);
 
     if (!note) {
       return res.status(404).json({
@@ -209,7 +220,7 @@ async function deleteNotes(req, res) {
     }
 
     await deleteFile(note.pdfKey);
-    await notesModel.findByIdAndDelete(id);
+    await notesModel.findByIdAndDelete(resolvedId);
 
     // Flush cache on note deletion
     await cacheService.flush();
@@ -232,7 +243,12 @@ async function bulkDeleteNotes(req, res) {
       return res.status(400).json({ message: "Invalid or empty IDs array" });
     }
 
-    const notes = await notesModel.find({ _id: { $in: ids } });
+    const resolvedIds = ids.map(decryptId).filter(Boolean);
+    if (resolvedIds.length === 0) {
+      return res.status(400).json({ message: "Invalid document references" });
+    }
+
+    const notes = await notesModel.find({ _id: { $in: resolvedIds } });
     for (const note of notes) {
       if (note.pdfKey) {
         try {
@@ -243,7 +259,7 @@ async function bulkDeleteNotes(req, res) {
       }
     }
 
-    await notesModel.deleteMany({ _id: { $in: ids } });
+    await notesModel.deleteMany({ _id: { $in: resolvedIds } });
     await cacheService.flush();
 
     return res.status(200).json({
@@ -258,7 +274,10 @@ async function bulkDeleteNotes(req, res) {
 
 async function getNoteSummary(req, res) {
   try {
-    const { id } = req.params;
+    const id = decryptId(req.params.id);
+    if (!id) {
+      return res.status(400).json({ message: "Invalid document reference" });
+    }
     const note = await notesModel.findById(id);
 
     if (!note) {
@@ -335,7 +354,10 @@ async function getNoteSummary(req, res) {
 
 async function regenerateNoteSummary(req, res) {
   try {
-    const { id } = req.params;
+    const id = decryptId(req.params.id);
+    if (!id) {
+      return res.status(400).json({ message: "Invalid document reference" });
+    }
     const note = await notesModel.findById(id);
 
     if (!note) {
