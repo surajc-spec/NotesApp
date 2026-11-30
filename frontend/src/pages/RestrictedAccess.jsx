@@ -140,8 +140,9 @@ const RestrictedAccess = () => {
               </div>
 
               <a
-                href="/NoteShare.apk?v=10.0"
-                download="NoteShare.apk"
+                href="https://github.com/surajc-spec/NotesApp/releases/latest/download/NoteShare.apk"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-full py-3.5 px-5 bg-primary hover:bg-emerald-400 text-primary-foreground font-extrabold text-sm sm:text-base rounded-2xl transition-all duration-200 flex items-center justify-center gap-2.5 shadow-lg hover:shadow-primary/25 active:scale-[0.98] text-center"
               >
                 <Download className="w-5 h-5 stroke-[2.5] shrink-0" />
